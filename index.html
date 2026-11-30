@@ -9,13 +9,13 @@
 :root {
   --bg: #f3f4f6; --surface: #ffffff; --surface-2: #eceef2; --border: #d9dce3;
   --text: #1b1e24; --muted: #5d6470; --accent: #1d7a5a; --accent-soft: #dcf0e7;
-  --danger: #b4342d; --danger-soft: #f8e1df;
+  --danger: #b4342d; --danger-soft: #f8e1df; --warn: #9a5b00; --warn-soft: #fbf0dc;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0e1014; --surface: #171a20; --surface-2: #222630; --border: #2d323d;
     --text: #e8eaef; --muted: #9ba3b2; --accent: #4fca9c; --accent-soft: #15392c;
-    --danger: #f0827a; --danger-soft: #3a1c1a;
+    --danger: #f0827a; --danger-soft: #3a1c1a; --warn: #f2b04c; --warn-soft: #2e2414;
   }
 }
 * { box-sizing: border-box; }
@@ -55,9 +55,21 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
 .marks { display: flex; gap: 6px; padding: 7px 10px; overflow-x: auto; background: var(--surface); border-bottom: 1px solid var(--border); scrollbar-width: none; }
 .marks::-webkit-scrollbar { display: none; }
+.marks:empty { display: none; }
 .chip { flex: none; max-width: 180px; padding: 3px 12px; border: 1px solid var(--border); border-radius: 999px; background: transparent; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip:hover { border-color: var(--accent); color: var(--accent); }
 
+.hint {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; flex: none;
+  background: var(--warn-soft); color: var(--text); border-bottom: 1px solid var(--border); font-size: 13.5px;
+}
+.hint p { margin: 0; flex: 1; min-width: 0; }
+.hint b { color: var(--warn); }
+.hint a { flex: none; color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.hint a:hover { text-decoration: underline; }
+.hint .icon { width: 30px; height: 30px; flex: none; }
+.hint .icon svg { width: 16px; height: 16px; }
+body.theater .hint { display: none; }
 .progress { position: relative; height: 3px; overflow: hidden; flex: none; }
 .progress.on::after { content: ""; position: absolute; top: 0; bottom: 0; width: 35%; background: var(--accent); animation: slide 1.1s ease-in-out infinite; }
 @keyframes slide { from { left: -35%; } to { left: 100%; } }
@@ -165,6 +177,11 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
   </div>
 </header>
 <nav class="marks" id="marks" aria-label="書籤列"></nav>
+<div class="hint" id="hint" role="status" hidden>
+  <p id="hintText"></p>
+  <a id="hintOpen" href="#" target="_blank" rel="noopener noreferrer">直接開啟（無防護）</a>
+  <button class="icon" id="hintClose" title="關閉提示" aria-label="關閉提示"><svg><use href="#i-x"/></svg></button>
+</div>
 <div class="progress" id="progress"></div>
 
 <main id="stage">
@@ -199,6 +216,7 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
           <li><svg><use href="#i-x"/></svg>開啟外部 App 或應用程式商店</li>
           <li><svg><use href="#i-x"/></svg>要求通知、定位、相機、麥克風權限</li>
         </ul>
+        <p class="note">注意：Google、Yahoo、YouTube、Facebook 這類大網站禁止被放進框裡，在這裡會一片空白，這是正常的。這個工具是給會亂彈廣告的小網站用的。</p>
         <p class="note">廣告圖片本身還是看得到，被擋的是它「點了之後」的動作。若框內頁面被換成廣告頁，按 ‹ 上一頁就能回來。</p>
       </div>
     </div>
@@ -227,7 +245,7 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
     </ul>
     <h3>限制</h3>
     <ul>
-      <li>畫面空白或出現「拒絕連線」，表示那個網站禁止被放進框裡，這個工具對它無效。</li>
+      <li>畫面空白或出現「拒絕連線」，表示那個網站禁止被放進框裡，這個工具對它無效。Google、Yahoo、YouTube、Facebook 這類大網站都是這樣。</li>
       <li>網站裡「另開新分頁」的連結會沒有反應（這是刻意擋掉的）。</li>
       <li>網址列顯示的是你輸入的網址，在框內點到別頁時不會跟著變。</li>
       <li>想更完整，建議同時使用 uBlock Origin 或 Brave 瀏覽器。</li>
@@ -339,6 +357,29 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
     stage.appendChild(f);
     return f;
   }
+  // 已知禁止被嵌入的大網站（開了只會空白）
+  const NO_EMBED = /(^|\.)(google\.[a-z.]+|yahoo\.[a-z.]+|youtube\.com|youtu\.be|facebook\.com|instagram\.com|threads\.net|x\.com|twitter\.com|netflix\.com|github\.com|line\.me|apple\.com|microsoft\.com|live\.com|bing\.com|amazon\.[a-z.]+|shopee\.tw|ptt\.cc|dcard\.tw)$/i;
+  let hintTimer = 0;
+  function showHint(url) {
+    const host = new URL(url).hostname;
+    const known = NO_EMBED.test(host);
+    $('hintText').innerHTML = '';
+    const b = document.createElement('b');
+    if (known) {
+      b.textContent = hostOf(url) + ' 禁止被放進其他網頁的框裡';
+      $('hintText').append(b, '，所以這裡會一片空白。這類大網站本身沒有彈窗廣告，直接用瀏覽器開就好。');
+    } else {
+      b.textContent = '畫面一直空白、或出現「拒絕連線」？';
+      $('hintText').append(b, ' 代表這個網站禁止被放進框裡，這個工具對它無效。');
+    }
+    $('hintOpen').href = url;
+    $('hint').hidden = false;
+    clearTimeout(hintTimer);
+    if (!known) hintTimer = setTimeout(hideHint, 15000);
+  }
+  function hideHint() { clearTimeout(hintTimer); $('hint').hidden = true; }
+  $('hintClose').addEventListener('click', hideHint);
+
   function open(raw) {
     const url = normalize(raw);
     if (!url) { toast('網址看起來不正確，請輸入像 example.com 這樣的網址'); return; }
@@ -354,8 +395,10 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
     document.title = hostOf(url) + ' · 安全瀏覽框';
     setLoading(true);
     updateStar();
+    showHint(url);
   }
   function showStart() {
+    hideHint();
     current = null; addr.value = ''; start.hidden = false;
     document.title = '安全瀏覽框'; setLoading(false); updateStar();
   }
